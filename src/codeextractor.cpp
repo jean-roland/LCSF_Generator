@@ -44,10 +44,15 @@ void CodeExtractor::extractIncludes(QTextStream *pInStream) {
     }
 }
 
-void CodeExtractor::extractDefinitions(QTextStream *pInStream) {
+void CodeExtractor::extractDefinitions(QString protocolName, QTextStream *pInStream, QList<Command *> cmdList) {
     while (!pInStream->atEnd()) {
         QString currentLine = pInStream->readLine();
-        this->m_unknownDefinitions.append(currentLine + "\n");
+        // Prototype of a command no longer in the description: dropped, like its handler
+        QString name = this->handlerName(protocolName, currentLine);
+        bool isRemovedHandler = !name.isEmpty() && (this->commandIdx(name, cmdList) < 0);
+        if (!isRemovedHandler) {
+            this->m_unknownDefinitions.append(currentLine + "\n");
+        }
 
         if (currentLine.contains("Private Functions")) {
             this->m_state = EXTRACT_PRIVATE_FUNCTIONS;
@@ -81,16 +86,10 @@ void CodeExtractor::extractPrivateFunctions(QString protocolName, QTextStream *p
                 this->m_state = EXTRACT_PUBLIC_FUNCTIONS;
                 break;
             }
-            if ((currentLine.contains(protocolName + "Execute")) && !currentLine.contains("\\fn")) {
-                for (int idx = 0; idx < cmdList.size(); idx++) {
-                    QString commandName = cmdList.at(idx)->getName();
-
-                    if (currentLine.contains(protocolName + "Execute" + commandName)) {
-                        cmdIdx = idx;
-                        isCommandFunction = true;
-                        break;
-                    }
-                }
+            QString name = this->handlerName(protocolName, currentLine);
+            if (!name.isEmpty()) {
+                isCommandFunction = true;
+                cmdIdx = this->commandIdx(name, cmdList);
             }
             for (QChar ch : currentLine) {
                 if (ch == '{') {
@@ -114,6 +113,9 @@ void CodeExtractor::extractPrivateFunctions(QString protocolName, QTextStream *p
         }
         if (isCommandFunction && (cmdIdx >= 0)) {
             this->m_commandFunctions.replace(cmdIdx, functionBuffer + "\n");
+        } else if (isCommandFunction) {
+            // Handler of a command no longer in the description: dropped, as the Rust extractor does
+            continue;
         } else if (functionBuffer.compare("") != 0) {
             this->m_unknownPrivateFunctions.append(functionBuffer + "\n");
         } else {
@@ -205,6 +207,24 @@ void CodeExtractor::extractPublicFunctions(QString protocolName, QTextStream *pI
     this->m_state = EXTRACT_END;
 }
 
+// Name of the command handler a line declares or defines ("static bool <protocol>Execute<name>("), empty if none
+QString CodeExtractor::handlerName(QString protocolName, QString line) {
+    QRegularExpression handlerRegex(
+        "^static\\s+bool\\s+" + QRegularExpression::escape(protocolName) + "Execute(\\w+)\\s*\\(");
+    QRegularExpressionMatch match = handlerRegex.match(line);
+    return match.hasMatch() ? match.captured(1) : QString();
+}
+
+// Index of the command named name in cmdList, -1 if the description has none
+int CodeExtractor::commandIdx(QString name, QList<Command *> cmdList) {
+    for (int idx = 0; idx < cmdList.size(); idx++) {
+        if (cmdList.at(idx)->getName() == name) {
+            return idx;
+        }
+    }
+    return -1;
+}
+
 bool CodeExtractor::isHeader(QString text) {
     QString trText = text.trimmed();
     if (trText.size() <= 2) {
@@ -268,7 +288,7 @@ bool CodeExtractor::extractFromSourceFile(QString protocolName, QTextStream *pIn
                 break;
 
             case EXTRACT_DEFINITIONS:
-                this->extractDefinitions(pInStream);
+                this->extractDefinitions(protocolName, pInStream, cmdList);
                 break;
 
             case EXTRACT_PRIVATE_FUNCTIONS:

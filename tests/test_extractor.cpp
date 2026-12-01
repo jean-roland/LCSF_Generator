@@ -86,6 +86,61 @@ TEST(test_extractor, b_extraction) {
     }
 }
 
+// Command of cmd_list named name
+static Command *findCommand(QString name) {
+    for (Command *command : cmd_list) {
+        if (command->getName() == name) {
+            return command;
+        }
+    }
+    return nullptr;
+}
+
+// Regression: the handler and prototype of a command removed from the description are dropped, and
+// every other handler keeps its own body
+TEST(test_extractor, c_removed_command_dropped) {
+    QFile file(MODEL_MAIN_B_PATH);
+
+    if (!file.open(QIODevice::ReadOnly)) {
+        FAIL() << " Couldn't open file: " + file.errorString().toStdString();
+    }
+    QTextStream file_content(&file);
+    QList<Command *> kept_cmd_list = cmd_list;
+    kept_cmd_list.removeOne(findCommand("CC3"));
+    CodeExtractor test_extractor;
+
+    test_extractor.extractFromSourceFile(protocol_name, &file_content, kept_cmd_list);
+    file.close();
+
+    QString expected_def = b_unk_def;
+    expected_def.remove("static bool TestExecuteCC3(test_cmd_payload_t *pCmdPayload);\n");
+    ASSERT_EQ(test_extractor.getUnknownDefinitions().toStdString(), expected_def.toStdString());
+    ASSERT_EQ(test_extractor.getUnknownPrivateFunctions().toStdString(), b_unk_pri_fct.toStdString());
+    QStringList cmdFcnList = test_extractor.getCommandFunctions();
+    ASSERT_EQ(cmdFcnList.count(), kept_cmd_list.count());
+    for (int idx = 0; idx < kept_cmd_list.count(); idx++) {
+        int model_idx = cmd_list.indexOf(kept_cmd_list.at(idx));
+        ASSERT_EQ(cmdFcnList.at(idx).toStdString(), b_cmd_fct.at(model_idx).toStdString());
+    }
+}
+
+// Regression: a handler goes to the command of its whole name, not to one its name starts with
+TEST(test_extractor, c_handler_matched_by_whole_name) {
+    QString source = "// *** Definitions ***\n"
+                     "// *** Private Functions ***\n"
+                     "static bool TestExecuteCC10(test_cmd_payload_t *pCmdPayload) {\n"
+                     "    return true;\n"
+                     "}\n"
+                     "\n"
+                     "// *** Public Functions ***\n";
+    QTextStream source_stream(&source);
+    CodeExtractor test_extractor;
+
+    test_extractor.extractFromSourceFile(protocol_name, &source_stream, {findCommand("CC1")});
+    ASSERT_EQ(test_extractor.getCommandFunctions().at(0).toStdString(), "");
+    ASSERT_EQ(test_extractor.getUnknownPrivateFunctions().toStdString(), "");
+}
+
 // Regression: a user helper fn interleaved among the execute_ functions must be preserved (moved
 // into the custom definitions section) instead of aborting extraction and silently dropping it
 // together with every customization that follows it.

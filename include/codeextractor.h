@@ -25,6 +25,7 @@
 #include "command.h"
 #include <QDebug>
 #include <QList>
+#include <QRegularExpression>
 #include <QString>
 #include <QTextStream>
 
@@ -49,12 +50,14 @@ class CodeExtractor {
     QString m_defaultCommandHandler;
 
     void extractIncludes(QTextStream *pInStream);
-    void extractDefinitions(QTextStream *pInStream);
+    void extractDefinitions(QString protocolName, QTextStream *pInStream, QList<Command *> cmdList);
     void extractPrivateFunctions(QString protocolName, QTextStream *pInStream, QList<Command *> cmdList);
     void extractPublicFunctionHeader(QString functionBuffer);
     void extractDefaultCommandHandler(QTextStream *pInStream);
     void extractPublicFunctions(QString protocolName, QTextStream *pInStream);
     bool isHeader(QString text);
+    QString handlerName(QString protocolName, QString line);
+    int commandIdx(QString name, QList<Command *> cmdList);
 
   public:
     CodeExtractor();
