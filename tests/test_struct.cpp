@@ -118,6 +118,25 @@ TEST(test_struct, check_structs) {
     EXPECT_FALSE(Command::checkStructs({&cmd}).isEmpty()); // struct name differs by case only
 }
 
+TEST(test_struct, rust_one_byte_first_field) {
+    // clippy's len_zero flags "data.len() < 1": a 1-byte first field checks emptiness instead
+    Attribute::T_structType small = {
+        "small", "", false, {{"mode", NS_FieldType::UINT8, ""}, {"count", NS_FieldType::UINT16, ""}}};
+    Attribute att("cfg", 0, false, NS_AttDataType::STRUCT, "");
+    att.setStruct(&small);
+    Command cmd("Set", 0, true, NS_DirectionType::A_TO_B, QList<Attribute *>{&att}, "");
+    RustGenerator rust_gen;
+    QFile output_file;
+
+    rust_gen.generateMain("OneByte", QList<Command *>{&cmd}, true, outputDir);
+    ASSERT_TRUE(openFile(&output_file, outputDir, "protocol_onebyte_a.rs"));
+    QStringList output_content = readFileContent(&output_file);
+    output_file.close();
+    EXPECT_TRUE(output_content.contains("        if data.is_empty() {"));
+    EXPECT_TRUE(output_content.contains("        if data.len() < 3 {"));
+    EXPECT_FALSE(output_content.contains("        if data.len() < 1 {"));
+}
+
 TEST(test_struct, gen_output) {
     CodeGenerator code_gen;
     RustGenerator rust_gen;

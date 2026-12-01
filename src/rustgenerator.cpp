@@ -699,7 +699,12 @@ void RustGenerator::printFixedStructImpl(QString typeString, Attribute::T_struct
     for (int idx = 0; idx < pStruct->fields.size(); idx++) {
         const Attribute::T_structField &field = pStruct->fields.at(idx);
         int end = offset + NS_FieldType::FieldTypeSize[field.dataType];
-        out << "        if data.len() < " << end << " {" << Qt::endl;
+        // A 1-byte first field checks emptiness: clippy's len_zero flags "len() < 1"
+        if (end == 1) {
+            out << "        if data.is_empty() {" << Qt::endl;
+        } else {
+            out << "        if data.len() < " << end << " {" << Qt::endl;
+        }
         out << "            return (value, " << idx << ");" << Qt::endl;
         out << "        }" << Qt::endl;
         out << "        value." << field.name.toLower() << " = " << NS_FieldType::SL_RustFieldType.at(field.dataType)
